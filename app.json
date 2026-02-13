@@ -1,15 +1,20 @@
 {
   "expo": {
-    "name": "hse",
+    "name": "Briefing securite",
     "slug": "hse",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/logo.png",
     "scheme": "hse",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSCameraUsageDescription": "Autorisation d'utiliser la caméra pour prendre des photos du site",
+        "NSPhotoLibraryUsageDescription": "Autorisation d'accéder à la galerie pour joindre des photos",
+        "NSMicrophoneUsageDescription": "Autorisation d'utiliser le micro si nécessaire pour la vidéo"
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -19,7 +24,13 @@
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
       },
       "edgeToEdgeEnabled": true,
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "package": "com.talentmada.hse",
+      "permissions": [
+        "CAMERA",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE"
+      ]
     },
     "web": {
       "output": "static",
@@ -38,11 +49,26 @@
             "backgroundColor": "#000000"
           }
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Autorisation d'accéder à vos photos pour joindre des fichiers au PDF",
+          "cameraPermission": "Autorisation d'utiliser la caméra pour prendre des photos du site"
+        }
+      ],
+      "expo-mail-composer",
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "d025a6e9-15f8-4449-ae1e-e52480fb1bf5"
+      }
     }
   }
 }
