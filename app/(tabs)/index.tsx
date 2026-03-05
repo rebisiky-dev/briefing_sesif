@@ -13,8 +13,8 @@ export default function Home() {
         style={styles.icon}
         resizeMode="contain"
       />
-      <Text style={styles.title}>BRIEFING SÉCURITÉ</Text>
-      <Text style={styles.subtitle}>Quotidien – Chantier</Text>
+      <Text style={styles.title}>BRIEFING EPI</Text>
+      <Text style={styles.subtitle}>Équipements de Protection Individuelle (EPI)</Text>
 
       {/* MESSAGE HSE */}
       <View style={styles.alertBox}>
@@ -26,7 +26,7 @@ export default function Home() {
       {/* BOUTON */}
       <Pressable
         style={styles.button}
-        onPress={() => router.push("/infos")}
+        onPress={() => router.push("/epi")}
       >
         <Text style={styles.buttonText}>COMMENCER LE BRIEFING</Text>
       </Pressable>
