@@ -1,0 +1,284 @@
+import * as Asset from "expo-asset";
+import * as FileSystem from "expo-file-system";
+import * as Print from "expo-print";
+import * as Sharing from "expo-sharing";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Alert,
+  BackHandler,
+  Image,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  ActivityIndicator,
+} from "react-native";
+import Signature from "react-native-signature-canvas";
+import { useRouter } from "expo-router";
+import { useBriefing } from "../../../context/BriefingContext"; // ✅ ajout
+
+export default function RecapScreen() {
+  const router = useRouter();
+const { objectifs, risques, mesures } = useBriefing(); // ✅ ajout dans context
+
+const selectedObjectifs = objectifs || [];
+const selectedRisques = risques || [];
+const selectedMesures = mesures || [];
+  const [data, setData] = useState<any>({
+    objectif: null,
+    operations: [],
+    risques: [],
+    mesures: [],
+    photos: [],
+    observation: "",
+    date: new Date().toLocaleDateString(),
+    projet: "",
+    lieu: "",
+    site: "",
+    jourNuit: "",
+    signatureChef: null,
+  });
+
+  const [loading, setLoading] = useState(true);
+  const [modalVisible, setModalVisible] = useState(false);
+  const [tempSignature, setTempSignature] = useState<string | null>(null);
+  const [logoBase64, setLogoBase64] = useState<string>("");
+  const signatureRef = useRef<any>(null);
+
+  const API_BASE = "http://192.168.88.241:5000/api";
+
+  /* ================= Charger Logo ================= */
+  useEffect(() => {
+    const loadLogo = async () => {
+      try {
+        const asset = Asset.fromModule(require("../../assets/logo.png"));
+        await asset.downloadAsync();
+        const base64 = await FileSystem.readAsStringAsync(asset.localUri!, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+        setLogoBase64(`data:image/png;base64,${base64}`);
+      } catch (e) {
+        console.log("Erreur chargement logo", e);
+      }
+    };
+    loadLogo();
+  }, []);
+
+  /* ================= Charger données API ================= */
+  useEffect(() => {
+    const fetchData = async () => {
+      try {
+        // Récupérer objectif(s) depuis API
+        const objectifIds = selectedObjectifs.map((o: any) => o.id);
+        const resObj = await fetch(`${API_BASE}/objectifs/ids`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: objectifIds }),
+        });
+        const objData = await resObj.json();
+
+        // Récupérer opérations liées aux objectifs
+        const operations: any[] = [];
+        objData.forEach((o: any) => {
+          if (o.operations) operations.push(...o.operations);
+        });
+
+        // Risques
+        const resRisque = await fetch(`${API_BASE}/risques`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ ids: selectedRisques.map((r: any) => r.id) }),
+        });
+        const risquesData = await resRisque.json();
+
+        // Mesures
+        const mesures: any[] = [];
+        for (const r of selectedMesures) {
+          const resM = await fetch(`${API_BASE}/mesures/par-risque/${r.id}`);
+          const mData = await resM.json();
+          mesures.push(...mData);
+        }
+
+        setData((prev: any) => ({
+          ...prev,
+          objectif: objData[0] || null,
+          operations,
+          risques: risquesData,
+          mesures,
+        }));
+      } catch (err) {
+        console.log("Erreur chargement API", err);
+      } finally {
+        setLoading(false);
+      }
+    };
+    fetchData();
+  }, []);
+
+  /* ================= Signature ================= */
+  const handleSignature = (signature: string) => {
+    setTempSignature(signature);
+    setData((prev: any) => ({ ...prev, signatureChef: signature }));
+  };
+  const validateSignature = () => {
+    if (!tempSignature) {
+      Alert.alert("Veuillez signer avant de valider");
+      return;
+    }
+    setModalVisible(false);
+  };
+
+  /* ================= Générer PDF ================= */
+  const generatePDF = async () => {
+    if (!data.signatureChef) {
+      Alert.alert("Signature chef manquante", "Le chef doit signer avant de générer le PDF.");
+      return;
+    }
+
+    try {
+      const photosBase64 = await Promise.all(
+        (data.photos || []).map(async (uri) => {
+          const response = await fetch(uri);
+          const blob = await response.blob();
+          return new Promise<string>((resolve) => {
+            const reader = new FileReader();
+            reader.onloadend = () => resolve(reader.result as string);
+            reader.readAsDataURL(blob);
+          });
+        })
+      );
+
+      const photosHtml = photosBase64
+        .map(
+          (uri) =>
+            `<td style="width:33%; padding:6px; text-align:center;">
+  <img src="${uri}" style="width:100%; max-height:120px; object-fit:cover; border:1px solid #999; border-radius:4px;"/>
+</td>`
+        )
+        .join("");
+
+      const html = `
+<!DOCTYPE html>
+<html lang="fr">
+<head><meta charset="UTF-8"/>
+<style>
+body{font-family:Arial; font-size:12px; color:#000;}
+table{width:100%; border-collapse:collapse; margin-bottom:12px;}
+th,td{border:1px solid #1E4FA1; padding:6px;}
+th{background:#E8F0FF;}
+.title{font-size:22px; font-weight:bold; text-align:center; color:#1E4FA1;}
+.section-title{background:#1E4FA1; color:#fff; font-weight:bold;}
+.logo{width:90px;}
+.signature{width:220px; height:100px;}
+</style></head>
+<body>
+<table>
+<tr><td style="width:20%;text-align:center"><img src="${logoBase64}" class="logo"/></td>
+<td style="width:80%" class="title">BRIEFING SÉCURITÉ CHANTIER</td></tr></table>
+
+<table>
+<tr><th>DATE</th><td>${data.date}</td><th>PROJET</th><td>${data.projet}</td></tr>
+<tr><th>LIEU</th><td>${data.lieu}</td><th>SITE</th><td>${data.site}</td></tr>
+<tr><th>JOUR / NUIT</th><td colspan="3">${data.jourNuit}</td></tr></table>
+
+<table><tr><th class="section-title">OBJECTIF</th></tr>
+<tr><td>${data.objectif?.nom || data.objectif?.label || ""}</td></tr></table>
+
+<table><tr><th class="section-title">OPÉRATIONS</th></tr>
+<tr><td><ul>${(data.operations || []).map(o => `<li>${o.label || o.nom}</li>`).join("")}</ul></td></tr></table>
+
+<table><tr><th class="section-title">RISQUES</th></tr>
+<tr><td><ul>${(data.risques || []).map(r => `<li>${r.label || r.nom}</li>`).join("")}</ul></td></tr></table>
+
+<table><tr><th class="section-title">MESURES</th></tr>
+<tr><td><ul>${(data.mesures || []).map(m => `<li>${m.label || m.nom}</li>`).join("")}</ul></td></tr></table>
+
+<table><tr><th class="section-title">OBSERVATION</th></tr>
+<tr><td>${data.observation}</td></tr></table>
+
+<table><tr><th class="section-title">PHOTOS DU SITE</th></tr>
+<tr>${photosHtml || "<td>Aucune photo</td>"}</tr></table>
+
+<table><tr><th class="section-title">SIGNATURE CHEF</th></tr>
+<tr><td style="text-align:center">${data.signatureChef ? `<img src="${data.signatureChef}" class="signature"/>` : "Non signée"}</td></tr></table>
+</body></html>
+`;
+
+      const { uri } = await Print.printToFileAsync({ html });
+      await Sharing.shareAsync(uri);
+      BackHandler.exitApp();
+    } catch (e) {
+      console.log(e);
+      Alert.alert("Erreur PDF", "Impossible de générer le fichier.");
+    }
+  };
+
+  if (loading) return <View style={{ flex:1, justifyContent:"center", alignItems:"center", backgroundColor:"#0D47A1" }}><ActivityIndicator size="large" color="#fff" /></View>;
+
+  return (
+    <ScrollView style={styles.container} contentContainerStyle={{ paddingBottom: 70 }}>
+      <Text style={styles.title}>Récapitulatif Briefing</Text>
+
+      <Text style={styles.section}>Objectif</Text>
+      <Text style={styles.text}>{data.objectif?.nom || data.objectif?.label || "Non défini"}</Text>
+
+      <Text style={styles.section}>Opérations</Text>
+      {(data.operations || []).length === 0 ? <Text style={styles.text}>Aucune opération sélectionnée</Text> :
+        data.operations.map((o, i) => <Text key={i} style={styles.text}>• {o.label || o.nom}</Text>)}
+
+      <Text style={styles.section}>Risques</Text>
+      {(data.risques || []).length === 0 ? <Text style={styles.text}>Aucun risque sélectionné</Text> :
+        data.risques.map((r, i) => <Text key={i} style={styles.text}>• {r.label || r.nom}</Text>)}
+
+      <Text style={styles.section}>Mesures de prévention</Text>
+      {(data.mesures || []).length === 0 ? <Text style={styles.text}>Aucune mesure sélectionnée</Text> :
+        data.mesures.map((m, i) => <Text key={i} style={styles.text}>• {m.label || m.nom}</Text>)}
+
+      <Text style={styles.section}>Observation</Text>
+      <Text style={styles.text}>{data.observation || "Aucune observation"}</Text>
+
+      <Text style={styles.section}>Photos du chantier</Text>
+      <View style={styles.gallery}>{(data.photos || []).map((uri,i) => <Image key={i} source={{ uri }} style={styles.photo} />)}</View>
+
+      <Text style={styles.section}>Signature Chef d'équipe</Text>
+      {data.signatureChef ? <Image source={{ uri: data.signatureChef }} style={styles.signature} /> :
+        <Pressable style={styles.button} onPress={()=>setModalVisible(true)}><Text style={styles.buttonText}>SIGNER LE CHEF</Text></Pressable>}
+
+      <Pressable style={styles.pdf} onPress={generatePDF} disabled={!data.signatureChef}>
+        <Text style={styles.buttonText}>GÉNÉRER PDF</Text>
+      </Pressable>
+
+      <Modal visible={modalVisible}>
+        <View style={{ flex:1, justifyContent:"center", padding:20 }}>
+          <Signature
+            ref={signatureRef}
+            onEnd={() => signatureRef.current?.readSignature()}
+            onOK={handleSignature}
+            onEmpty={() => Alert.alert("Veuillez signer")}
+            descriptionText="Signature Chef"
+            clearText="Effacer"
+            confirmText="Valider"
+          />
+          <Pressable style={[styles.button,{marginTop:10}]} onPress={validateSignature}><Text style={styles.buttonText}>VALIDER</Text></Pressable>
+          <Pressable style={[styles.close,{marginTop:10}]} onPress={()=>setModalVisible(false)}><Text style={styles.buttonText}>FERMER</Text></Pressable>
+        </View>
+      </Modal>
+    </ScrollView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container:{ flex:1, padding:20, backgroundColor:"#0D47A1" },
+  title:{ fontSize:24, fontWeight:"bold", color:"#fff", marginBottom:20 },
+  section:{ fontSize:18, fontWeight:"bold", color:"#fff", marginTop:20 },
+  text:{ color:"#fff", marginTop:5 },
+  signature:{ width:220, height:120, backgroundColor:"#fff", marginTop:10 },
+  button:{ backgroundColor:"#FFA500", padding:15, borderRadius:10, alignItems:"center", marginTop:10 },
+  pdf:{ backgroundColor:"#FFA500", padding:15, borderRadius:10, alignItems:"center", marginTop:15 },
+  buttonText:{ color:"#fff", fontWeight:"bold" },
+  close:{ backgroundColor:"#E53935", padding:15, alignItems:"center" },
+  gallery:{ flexDirection:"row", flexWrap:"wrap", marginTop:10, gap:6 },
+  photo:{ width:100, height:80, borderWidth:1, borderColor:"#ccc", borderRadius:4 },
+});
